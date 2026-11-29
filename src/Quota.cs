@@ -47,7 +47,7 @@ public sealed partial class AgentGateway
                 if (!line.StartsWith('{') || JsonNode.Parse(line) is not { } message || Count(message, "id") != id)
                     continue;
                 if (message["error"] is { } error)
-                    throw new InvalidOperationException($"Codex {operation}：{Value(error, "message")}");
+                    throw new CodexRpcFailure(operation, Count(error, "code"), Value(error, "message"));
                 return message["result"] ?? throw new InvalidDataException($"Codex {operation} 没有返回结果。");
             }
             cancellation.ThrowIfCancellationRequested();
@@ -58,7 +58,7 @@ public sealed partial class AgentGateway
         {
             await Exchange("initialize", new JsonObject
             {
-                ["clientInfo"] = new JsonObject { ["name"] = "synapse-windows", ["version"] = "0.2.0" }
+                ["clientInfo"] = new JsonObject { ["name"] = "synapse-windows", ["version"] = "0.3.0" }
             }, 1);
             await input.WriteLineAsync("""{"method":"initialized","params":{}}""".AsMemory(), cancellation);
             return await Exchange(method, parameters, 2);

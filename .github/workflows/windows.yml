@@ -7,10 +7,11 @@ on:
     paths: ['src/**', 'scripts/build.ps1', '.github/workflows/windows.yml']
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   package:
+    if: github.ref == 'refs/heads/windows'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +25,35 @@ jobs:
         with:
           name: Synapse-Windows-win-x64
           path: |
-            dist/Synapse-Windows-0.2.0-win-x64.zip
+            dist/Synapse-Windows-*-win-x64.zip
             dist/SHA256SUMS.txt
             dist/smoke.txt
           if-no-files-found: error
+      - name: Archive the verified package in a tagged GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [xml]$project = Get-Content -LiteralPath 'src/Synapse.Windows.csproj' -Raw
+          $version = $project.Project.PropertyGroup.Version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          $tag = "windows-v$version"
+          $zip = "dist/Synapse-Windows-$version-win-x64.zip"
+          $hash = 'dist/SHA256SUMS.txt'
+          $tagRef = "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$tag"
+          $existing = gh release view $tag --json tagName,assets 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $previous = $existing | ConvertFrom-Json
+            $sha = gh api $tagRef --jq '.object.sha'
+            if ($LASTEXITCODE -eq 0 -and $sha -eq $env:GITHUB_SHA -and
+                $previous.assets.name -contains (Split-Path -Leaf $zip) -and
+                $previous.assets.name -contains (Split-Path -Leaf $hash)) {
+              Write-Host "$tag is already published for this build."
+              exit 0
+            }
+            throw "$tag is already assigned. Bump the app version to publish a different build."
+          }
+          $notes = "Win10/Win11 x64 self-contained build. Extract the complete ZIP and run win-x64/Synapse.Windows.exe." +
+              "`n`n" + (git log -1 --format=%B)
+          gh release create $tag $zip $hash --target $env:GITHUB_SHA --title "Synapse Windows $version" --notes $notes
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub Release publication failed' }

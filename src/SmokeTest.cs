@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json.Nodes;
 
 namespace Synapse.Windows;
 
@@ -30,6 +31,27 @@ internal static class SmokeTest
             store.Save(state);
             store.Save(state);
             Require(store.Load().Projects.Single().Sessions[1].Messages(Lane.Main)[0].Text == "中文材料", "原子保存与重开");
+
+            var project = state.Projects.Single();
+            var historicalPath = Path.Combine(dir, "旧工作目录");
+            project.CodexHistoryPaths = [historicalPath, historicalPath.ToUpperInvariant()];
+            Require(CodexHistory.Roots(project).SequenceEqual([dir, historicalPath]), "旧目录去重与无目录匹配");
+            var oldThread = new CodexThread("thread-test", "旧聊天", historicalPath, DateTimeOffset.Now);
+            var user = AgentGateway.ParseCodexHistoryMessage(JsonNode.Parse("""
+                {"id":"user","type":"userMessage","content":[{"type":"text","text":"历史提问"},{"type":"localImage","path":"image.png"}]}
+                """), "turn-test", DateTimeOffset.UnixEpoch)!;
+            var answer = AgentGateway.ParseCodexHistoryMessage(JsonNode.Parse("""
+                {"id":"answer","type":"agentMessage","text":"只导入选中的历史回答"}
+                """), "turn-test", null)!;
+            Require(AgentGateway.ParseCodexHistoryMessage(JsonNode.Parse("""
+                {"id":"private","type":"reasoning","text":"内部记录"}
+                """), "turn-test", null) is null && user.Text == "历史提问", "历史消息筛选");
+            var imported = CodexHistory.Import(oldThread, [answer, answer], "选中的历史");
+            project.Sessions.Add(imported);
+            store.Save(state);
+            var reloaded = store.Load().Projects.Single().Sessions.Last().Messages(Lane.Main).Single();
+            Require(reloaded.Text == "选中的历史" && reloaded.Origin is { ItemId: "answer", Excerpt: true } &&
+                PromptContext.Transcript([reloaded]).Contains("选中的历史"), "节选导入、来源、去重与后续上下文");
 
             var fake = new FakeAgent();
             var runner = new TeamRunner(fake);
@@ -96,7 +118,7 @@ internal static class SmokeTest
                 try { quota = await local.CodexQuotaAsync(dir, time.Token); }
                 catch (Exception error) { quota = error.Message; }
             }
-            File.WriteAllText(report, $"通过：分支隔离、群聊点名、辅助讨论上下文、技能读取、会话重开、依赖交付、失败后继续、自动分工与选模、DeepSeek 模拟 SSE、余额、401、缺少密钥和流中断、DeepSeek 与 Antigravity 模型目录。\nCodex 额度检查：{quota}\n");
+            File.WriteAllText(report, $"通过：Codex 历史来源筛选、节选导入与重开、分支隔离、群聊点名、辅助讨论上下文、技能读取、会话重开、依赖交付、失败后继续、自动分工与选模、DeepSeek 模拟 SSE、余额、401、缺少密钥和流中断、DeepSeek 与 Antigravity 模型目录。\nCodex 额度检查：{quota}\n");
             return 0;
         }
         catch (Exception error)

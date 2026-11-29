@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<Member, int> catalogRequests = [];
     private int catalogRequestId;
     private Member groupEditor = Member.Codex;
+    private CancellationTokenSource? historyScan;
     private Member[] Members => Enum.GetValues<Member>();
 
     private Project? CurrentProject => Projects.SelectedItem as Project;
@@ -51,7 +52,9 @@ public partial class MainWindow : Window
         Agent.ItemsSource = Members;
         Agent.SelectedIndex = 0;
         RefreshProjects();
-        Loaded += async (_, _) => await Task.WhenAll(Members.Select(member => RefreshCatalogAsync(member)));
+        Loaded += async (_, _) => await Task.WhenAll(Members.Select(member => RefreshCatalogAsync(member))
+            .Append(RefreshCodexHistoryStatusAsync()));
+        Closed += (_, _) => historyScan?.Cancel();
         Closing += (_, e) =>
         {
             if (run is null)
@@ -140,6 +143,7 @@ public partial class MainWindow : Window
         Send.IsEnabled = Team.IsEnabled = idle && CurrentSession is { Archived: false };
         Stop.IsEnabled = !idle && !run!.IsCancellationRequested;
         Agent.IsEnabled = Model.IsEnabled = TestConnection.IsEnabled = ReloadModels.IsEnabled = idle;
+        OpenCodexHistory.IsEnabled = idle && CurrentProject is not null;
         EmptyTranscript.Visibility = displayed.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyTranscript.Text = CurrentSession is null ? "打开项目目录或选择会话开始。" : CurrentLane switch
         {
@@ -172,6 +176,7 @@ public partial class MainWindow : Window
             RefreshProjects();
             Persist();
             Status.Text = "项目已打开。";
+            _ = RefreshCodexHistoryStatusAsync();
         });
     }
 
@@ -183,6 +188,7 @@ public partial class MainWindow : Window
         ResetDraft();
         RefreshSessions();
         Apply(Persist);
+        _ = RefreshCodexHistoryStatusAsync();
     }
 
     private void SessionChanged(object sender, SelectionChangedEventArgs e)
@@ -346,6 +352,87 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task RefreshCodexHistoryStatusAsync()
+    {
+        historyScan?.Cancel();
+        if (CurrentProject is not { } project)
+        {
+            CodexHistoryStatus.Text = "";
+            CodexHistoryStatus.ToolTip = null;
+            return;
+        }
+
+        using var scan = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        historyScan = scan;
+        CodexHistoryStatus.Text = "正在查找 Codex 会话…";
+        CodexHistoryStatus.ToolTip = null;
+        try
+        {
+            var page = await gateway.ListCodexHistoryAsync(CodexHistory.Roots(project), false, null, "", scan.Token);
+            if (ReferenceEquals(historyScan, scan) && !scan.IsCancellationRequested)
+            {
+                string extra = page.Cursor is null ? "" : "+";
+                CodexHistoryStatus.Text = page.Chats.Length == 0
+                    ? "可查看归档或关联旧目录"
+                    : $"找到 {page.Chats.Length}{extra} 条未归档会话";
+            }
+        }
+        catch (Exception error)
+        {
+            if (ReferenceEquals(historyScan, scan) && IsLoaded)
+            {
+                CodexHistoryStatus.Text = "暂未读取到历史";
+                CodexHistoryStatus.ToolTip = error.Message;
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(historyScan, scan))
+                historyScan = null;
+        }
+    }
+
+    private void CodexHistoryClick(object sender, RoutedEventArgs e)
+    {
+        if (run is not null || CurrentProject is not { } project)
+            return;
+        var window = new CodexHistoryWindow(this, project, gateway, paths =>
+        {
+            var previous = project.CodexHistoryPaths;
+            project.CodexHistoryPaths = paths.ToList();
+            try { store.Save(workspace); }
+            catch (Exception error)
+            {
+                project.CodexHistoryPaths = previous;
+                MessageBox.Show(this, error.Message, "无法保存历史目录");
+                return false;
+            }
+            _ = RefreshCodexHistoryStatusAsync();
+            return true;
+        });
+        if (window.ShowDialog() != true || window.Imported is not { } imported)
+            return;
+
+        Apply(() =>
+        {
+            var previous = project.ActiveSession;
+            project.Sessions.Add(imported);
+            project.ActiveSession = project.Sessions.Count - 1;
+            try { store.Save(workspace); }
+            catch
+            {
+                project.Sessions.RemoveAt(project.Sessions.Count - 1);
+                project.ActiveSession = previous;
+                throw;
+            }
+            ResetDraft();
+            Archived.IsChecked = false;
+            Lanes.SelectedIndex = (int)Lane.Main;
+            RefreshSessions(imported);
+            Status.Text = $"已导入 {imported.Messages(Lane.Main).Count} 条 Codex 历史消息。";
+        });
+    }
+
     private void NewSession(object sender, RoutedEventArgs e)
     {
         if (run is not null || CurrentProject is not { } project)
@@ -474,7 +561,8 @@ public partial class MainWindow : Window
                 ApplyCatalogToPicker();
                 Persist();
                 Status.Text = "成员设置已保存。";
-                _ = Task.WhenAll(Members.Select(member => RefreshCatalogAsync(member, force: true)));
+                _ = Task.WhenAll(Members.Select(member => RefreshCatalogAsync(member, force: true))
+                    .Append(RefreshCodexHistoryStatusAsync()));
             }
         });
     }

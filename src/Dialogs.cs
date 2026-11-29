@@ -80,6 +80,34 @@ internal static class Dialogs
         return dialog.ShowDialog() == true ? text.Text.Trim() : null;
     }
 
+    public static string[]? CodexPaths(Window owner, Project project)
+    {
+        var (dialog, panel, buttons) = Create(owner, "关联 Codex 历史目录", 620, 345);
+        Label(panel, "当前项目目录", true);
+        Label(panel, project.Directory);
+        Label(panel, "每行填写一个旧工作目录的完整路径。已移动或不存在的旧目录仍可用于匹配历史。");
+        var input = Box(panel, string.Join(Environment.NewLine, project.CodexHistoryPaths), multi: true);
+        var error = Label(panel, "");
+        string[]? paths = null;
+        Cancel(dialog, buttons);
+        Button(buttons, "保存", () =>
+        {
+            try
+            {
+                string current = CodexHistory.NormalizeDirectory(project.Directory);
+                paths = input.Text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                    .Select(CodexHistory.NormalizeDirectory).Where(path => !path.Equals(current, StringComparison.OrdinalIgnoreCase))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                dialog.DialogResult = true;
+            }
+            catch (Exception problem) when (problem is ArgumentException or InvalidDataException or NotSupportedException)
+            {
+                error.Text = problem.Message;
+            }
+        }, true);
+        return dialog.ShowDialog() == true ? paths : null;
+    }
+
     public static bool Settings(Window owner, Workspace workspace)
     {
         var (dialog, panel, buttons) = Create(owner, "成员设置", 650, 650);

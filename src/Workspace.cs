@@ -8,9 +8,12 @@ namespace Synapse.Windows;
 public enum Member { Codex, DeepSeek, Antigravity }
 public enum Lane { Main, Review, Group }
 
-public sealed record ChatEntry(string Author, string Text, DateTimeOffset At, bool Error = false, string Materials = "")
+public sealed record ChatEntry(string Author, string Text, DateTimeOffset At, bool Error = false, string Materials = "", ImportedCodexSource? Origin = null)
 {
-    public override string ToString() => $"{Author} · {At.LocalDateTime:MM-dd HH:mm}";
+    public string? SourceLabel => Origin is null ? null :
+        $"来源 · {Origin.Title} · {Origin.Directory}" + (Origin.Excerpt ? " · 节选" : "");
+    public override string ToString() => $"{Author} · {At.LocalDateTime:MM-dd HH:mm}" +
+        (Origin is null ? "" : Origin.Excerpt ? " · Codex 历史节选" : " · Codex 历史");
 }
 
 public sealed class ChatSession
@@ -45,6 +48,7 @@ public sealed class Project
     public string Name => Path.GetFileName(Path.TrimEndingDirectorySeparator(Directory)) is { Length: > 0 } name
         ? name : Directory;
     public List<ChatSession> Sessions { get; set; } = [];
+    public List<string> CodexHistoryPaths { get; set; } = [];
     public int ActiveSession { get; set; }
 }
 

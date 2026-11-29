@@ -16,6 +16,8 @@
           <Button x:Name="Open" Click="OpenProject" Content="打开项目目录" Style="{StaticResource Primary}" HorizontalContentAlignment="Left"/>
           <ComboBox x:Name="Projects" SelectionChanged="ProjectChanged" DisplayMemberPath="Name" Margin="0,4,0,16"
                     AutomationProperties.Name="项目" ToolTip="选择已打开的项目"/>
+          <Button x:Name="OpenCodexHistory" Content="Codex 历史" Click="CodexHistoryClick" HorizontalContentAlignment="Left"/>
+          <TextBlock x:Name="CodexHistoryStatus" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,14"/>
           <TextBlock Text="会话" FontWeight="SemiBold"/>
           <WrapPanel Margin="0,6,0,0">
             <Button Click="NewSession" Content="新建"/>
@@ -83,7 +85,7 @@
                   <DataTemplate>
                     <Border BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" Padding="12,9" Margin="4,0">
                       <StackPanel>
-                        <TextBlock Text="{Binding}" FontWeight="SemiBold" Foreground="{StaticResource Accent}" Margin="0,0,0,5"/>
+                        <TextBlock Text="{Binding}" ToolTip="{Binding SourceLabel}" FontWeight="SemiBold" Foreground="{StaticResource Accent}" Margin="0,0,0,5"/>
                         <TextBox Text="{Binding Text, Mode=OneWay}" BorderThickness="0" Background="Transparent"
                                  IsReadOnly="True" TextWrapping="Wrap" Padding="0" IsTabStop="False"/>
                       </StackPanel>
