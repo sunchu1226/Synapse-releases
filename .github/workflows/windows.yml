@@ -1,0 +1,30 @@
+name: Build Synapse Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows]
+    paths: ['src/**', 'scripts/build.ps1', '.github/workflows/windows.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and test
+        shell: pwsh
+        run: ./scripts/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Synapse-Windows-win-x64
+          path: |
+            dist/Synapse-Windows-0.1.0-win-x64.zip
+            dist/SHA256SUMS.txt
+            dist/smoke.txt
+          if-no-files-found: error

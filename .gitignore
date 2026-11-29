@@ -1,0 +1,6 @@
+/.tooling/
+/upstream/
+/Synapse-upstream.zip
+/dist/
+**/bin/
+**/obj/

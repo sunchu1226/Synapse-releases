@@ -1,0 +1,104 @@
+<Window x:Class="Synapse.Windows.MainWindow" Title="Synapse Windows"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="1200" Height="810" MinWidth="900" MinHeight="650"
+        WindowStartupLocation="CenterScreen">
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="245"/>
+      <ColumnDefinition Width="*"/>
+    </Grid.ColumnDefinitions>
+    <Border Background="#E6EFED" BorderBrush="{StaticResource Border}" BorderThickness="0,0,1,0">
+      <DockPanel Margin="16,20">
+        <StackPanel DockPanel.Dock="Top">
+          <TextBlock Text="Synapse" FontSize="27" FontWeight="SemiBold"/>
+          <TextBlock Text="Windows 协作工作台" Foreground="{StaticResource Muted}" Margin="0,2,0,21"/>
+          <Button x:Name="Open" Click="OpenProject" Content="打开项目目录" HorizontalContentAlignment="Left"/>
+          <ComboBox x:Name="Projects" SelectionChanged="ProjectChanged" DisplayMemberPath="Name" Margin="0,4,0,16"
+                    AutomationProperties.Name="项目" ToolTip="选择打开过的项目"/>
+          <TextBlock Text="会话" FontWeight="SemiBold"/>
+          <WrapPanel Margin="0,6,0,0">
+            <Button Click="NewSession" Content="新建"/>
+            <Button Click="RenameSession" Content="重命名"/>
+            <Button x:Name="Archive" Click="ArchiveSession" Content="归档"/>
+          </WrapPanel>
+          <CheckBox x:Name="Archived" Content="查看已归档会话" Click="ToggleArchived" Margin="0,2,0,11"/>
+        </StackPanel>
+        <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+          <Button Click="SettingsClick" Content="成员设置"/>
+          <Button Click="QuotaClick" Content="额度与余额"/>
+        </WrapPanel>
+        <ListBox x:Name="Sessions" Background="White" BorderBrush="{StaticResource Border}"
+                 DisplayMemberPath="Title" SelectionChanged="SessionChanged" AutomationProperties.Name="会话列表"/>
+      </DockPanel>
+    </Border>
+    <Grid Grid.Column="1" Margin="21,14,21,12">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+      <DockPanel Margin="0,0,0,11" LastChildFill="True">
+        <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+          <Button x:Name="Team" Click="TeamClick" Content="项目小队"/>
+          <Button Click="JobsClick" Content="任务记录"/>
+          <Button Click="SkillsClick" Content="技能库"/>
+        </WrapPanel>
+        <StackPanel>
+          <TextBlock x:Name="TitleText" Text="打开一个项目" FontSize="24"
+                     TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+          <TextBlock x:Name="DirectoryText" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Muted}"/>
+        </StackPanel>
+      </DockPanel>
+      <Grid Grid.Row="1">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,5">
+          <Button DockPanel.Dock="Right" Content="从所选消息创建分支" Click="BranchClick"/>
+          <TabControl x:Name="Lanes" SelectionChanged="LaneChanged" SelectedIndex="0" BorderThickness="0">
+            <TabItem Header="　主聊　"/>
+            <TabItem Header="　辅助讨论　"/>
+            <TabItem Header="　项目群聊　"/>
+          </TabControl>
+        </DockPanel>
+        <ListBox x:Name="Transcript" Grid.Row="1" Background="White" BorderBrush="{StaticResource Border}"
+                 HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 ScrollViewer.CanContentScroll="True" VirtualizingPanel.ScrollUnit="Pixel"
+                 VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="对话记录">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Border BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" Padding="11,8" Margin="4,0">
+                <StackPanel>
+                  <TextBlock Text="{Binding}" FontWeight="SemiBold" Foreground="{StaticResource Accent}" Margin="0,0,0,4"/>
+                  <TextBox Text="{Binding Text, Mode=OneWay}" BorderThickness="0" Background="Transparent"
+                           IsReadOnly="True" TextWrapping="Wrap" Padding="0" IsTabStop="False"/>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Grid>
+      <StackPanel Grid.Row="2" Margin="0,9,0,0">
+        <WrapPanel>
+          <ComboBox x:Name="Agent" Width="128" SelectionChanged="AgentChanged" AutomationProperties.Name="对话成员"/>
+          <ComboBox x:Name="Model" Width="155" AutomationProperties.Name="模型"/>
+          <CheckBox x:Name="MainContext" Content="参考主聊" IsChecked="True" Margin="4,6,12,0"/>
+          <CheckBox x:Name="CodexWrite" Content="允许 Codex 写入项目" Margin="4,6,12,0"/>
+          <Button Click="AttachClick" Content="添加文本附件"/>
+          <Button Click="ClearAttachments" Content="清空附件"/>
+        </WrapPanel>
+        <TextBlock x:Name="Attachments" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+        <TextBox x:Name="Composer" Height="77" Margin="0,4,0,6" AcceptsReturn="True" TextWrapping="Wrap"
+                 VerticalScrollBarVisibility="Auto" PreviewKeyDown="ComposerKey"
+                 AutomationProperties.Name="消息" ToolTip="Ctrl+Enter 发送"/>
+        <WrapPanel>
+          <Button x:Name="Send" Click="SendClick" Content="发送  Ctrl+Enter" Style="{StaticResource Primary}"/>
+          <Button x:Name="Stop" Click="StopClick" Content="停止" IsEnabled="False"/>
+          <TextBlock x:Name="Hint" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+        </WrapPanel>
+      </StackPanel>
+      <TextBlock x:Name="Status" Grid.Row="3" Text="请选择本地项目目录" Margin="0,7,0,0"
+                 Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+    </Grid>
+  </Grid>
+</Window>
