@@ -69,6 +69,17 @@ internal static class SmokeTest
             var completion = await gateway.AskAsync(Member.DeepSeek, "", dir, "中文", false, text => live = text, default);
             Require(completion.Text == "你好" && live == completion.Text && completion.Tokens == 4, "DeepSeek SSE");
             Require((await gateway.BalanceAsync(default)).Contains("CNY 10.50"), "DeepSeek 余额解析");
+            await RequireError(
+                () => new AgentGateway(state, client, () => "").AskAsync(Member.DeepSeek, "", dir, "中文", false, _ => { }, default),
+                "配置 DeepSeek API 密钥");
+            using var denied = new HttpClient(new FakeHttp(HttpStatusCode.Unauthorized));
+            await RequireError(
+                () => new AgentGateway(state, denied, () => "test-key").AskAsync(Member.DeepSeek, "", dir, "中文", false, _ => { }, default),
+                "HTTP 401");
+            using var truncated = new HttpClient(new FakeHttp(Truncated: true));
+            await RequireError(
+                () => new AgentGateway(state, truncated, () => "test-key").AskAsync(Member.DeepSeek, "", dir, "中文", false, _ => { }, default),
+                "完成前断开");
 
             var local = new AgentGateway(state, client, () => "");
             string quota = AgentGateway.Locate(state, Member.Codex) is null ? "未找到 CLI" : "未取得额度";
@@ -78,7 +89,7 @@ internal static class SmokeTest
                 try { quota = await local.CodexQuotaAsync(dir, time.Token); }
                 catch (Exception error) { quota = error.Message; }
             }
-            File.WriteAllText(report, $"通过：分支隔离、群聊点名、辅助讨论上下文、技能读取、会话重开、依赖交付、失败后继续、自动分工与选模、DeepSeek 模拟 SSE 和余额。\nCodex 额度检查：{quota}\n");
+            File.WriteAllText(report, $"通过：分支隔离、群聊点名、辅助讨论上下文、技能读取、会话重开、依赖交付、失败后继续、自动分工与选模、DeepSeek 模拟 SSE、余额、401、缺少密钥和流中断。\nCodex 额度检查：{quota}\n");
             return 0;
         }
         catch (Exception error)
@@ -86,6 +97,13 @@ internal static class SmokeTest
             File.WriteAllText(report, error.ToString());
             return 1;
         }
+    }
+
+    private static async Task RequireError(Func<Task> operation, string expected)
+    {
+        try { await operation(); }
+        catch (Exception error) when (error.Message.Contains(expected, StringComparison.Ordinal)) { return; }
+        throw new InvalidOperationException("缺少预期错误：" + expected);
     }
 
     private static void Require(bool condition, string label)
@@ -109,7 +127,7 @@ internal static class SmokeTest
         }
     }
 
-    private sealed class FakeHttp : HttpMessageHandler
+    private sealed class FakeHttp(HttpStatusCode Status = HttpStatusCode.OK, bool Truncated = false) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -118,7 +136,11 @@ internal static class SmokeTest
                 return new(HttpStatusCode.OK) { Content = new StringContent("""{"balance_infos":[{"currency":"CNY","total_balance":"10.50"}]}""") };
             string body = await request.Content!.ReadAsStringAsync(cancellationToken);
             Require(body.Contains("deepseek-v4-pro"), "DeepSeek 模型");
-            return new(HttpStatusCode.OK)
+            if (Status != HttpStatusCode.OK)
+                return new(Status);
+            if (Truncated)
+                return new(Status) { Content = new StringContent("data: {\"choices\":[{\"delta\":{\"content\":\"未完成\"}}]}\n") };
+            return new(Status)
             {
                 Content = new StringContent("""
                     data: {"choices":[{"delta":{"content":"你"}}]}

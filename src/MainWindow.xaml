@@ -54,7 +54,10 @@
       <Grid Grid.Row="1">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <DockPanel Margin="0,0,0,5">
-          <Button DockPanel.Dock="Right" Content="从所选消息创建分支" Click="BranchClick"/>
+          <WrapPanel DockPanel.Dock="Right">
+            <Button x:Name="ReviewSelection" Content="交给辅助讨论" Click="ReviewSelectionClick"/>
+            <Button x:Name="BranchSelection" Content="创建分支" Click="BranchClick"/>
+          </WrapPanel>
           <TabControl x:Name="Lanes" SelectionChanged="LaneChanged" SelectedIndex="0" BorderThickness="0">
             <TabItem Header="　主聊　"/>
             <TabItem Header="　辅助讨论　"/>
@@ -64,7 +67,7 @@
         <ListBox x:Name="Transcript" Grid.Row="1" Background="White" BorderBrush="{StaticResource Border}"
                  HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  ScrollViewer.CanContentScroll="True" VirtualizingPanel.ScrollUnit="Pixel"
-                 VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="对话记录">
+                 VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="对话记录" SelectionChanged="TranscriptSelectionChanged">
           <ListBox.ItemTemplate>
             <DataTemplate>
               <Border BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" Padding="11,8" Margin="4,0">
@@ -77,11 +80,15 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
+        <TextBlock x:Name="EmptyTranscript" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="25"
+                   TextAlignment="Center" IsHitTestVisible="False"/>
       </Grid>
       <StackPanel Grid.Row="2" Margin="0,9,0,0">
         <WrapPanel>
           <ComboBox x:Name="Agent" Width="128" SelectionChanged="AgentChanged" AutomationProperties.Name="对话成员"/>
-          <ComboBox x:Name="Model" Width="155" AutomationProperties.Name="模型"/>
+          <ComboBox x:Name="Model" Width="155" AutomationProperties.Name="模型" SelectionChanged="ModelChanged"/>
+          <Button x:Name="TestConnection" Click="TestConnectionClick" Content="测试连接"/>
           <CheckBox x:Name="MainContext" Content="参考主聊" IsChecked="True" Margin="4,6,12,0"/>
           <CheckBox x:Name="CodexWrite" Content="允许 Codex 写入项目" Margin="4,6,12,0"/>
           <Button Click="AttachClick" Content="添加文本附件"/>

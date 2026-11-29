@@ -31,7 +31,7 @@ public sealed partial class AgentGateway
 
         try
         {
-            var init = await Exchange("""{"id":1,"method":"initialize","params":{"clientInfo":{"name":"synapse-windows","version":"0.1.0"}}}""", 1);
+            var init = await Exchange("""{"id":1,"method":"initialize","params":{"clientInfo":{"name":"synapse-windows","version":"0.1.1"}}}""", 1);
             if (init["error"] is not null)
                 return "Codex · CLI 初始化失败";
             await input.WriteLineAsync("""{"method":"initialized","params":{}}""");

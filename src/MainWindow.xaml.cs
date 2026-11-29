@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<Member, ChatEntry> pending = [];
     private CancellationTokenSource? run;
     private bool refreshing;
+    private bool loadingSelection;
     private Member[] Members => Enum.GetValues<Member>();
 
     private Project? CurrentProject => Projects.SelectedItem as Project;
@@ -84,14 +85,16 @@ public partial class MainWindow : Window
 
     private void ShowConversation()
     {
-        if (Transcript is null || Composer is null || Status is null)
+        if (Transcript is null || EmptyTranscript is null || Composer is null || Status is null)
             return;
         TitleText.Text = CurrentSession?.Title ?? CurrentProject?.Name ?? "打开一个项目";
         DirectoryText.Text = CurrentProject?.Directory ?? "";
         DirectoryText.ToolTip = DirectoryText.Text;
         Archive.Content = CurrentSession?.Archived == true ? "恢复归档" : "归档";
         bool group = CurrentLane == Lane.Group;
-        Agent.Visibility = Model.Visibility = group ? Visibility.Collapsed : Visibility.Visible;
+        if (!group)
+            RestoreLaneSelection();
+        TestConnection.Visibility = Agent.Visibility = Model.Visibility = group ? Visibility.Collapsed : Visibility.Visible;
         MainContext.Visibility = CurrentLane == Lane.Review ? Visibility.Visible : Visibility.Collapsed;
         CodexWrite.Visibility = CurrentLane == Lane.Main && CurrentMember == Member.Codex
             ? Visibility.Visible : Visibility.Collapsed;
@@ -106,6 +109,18 @@ public partial class MainWindow : Window
         UpdateControls();
     }
 
+    private void RestoreLaneSelection()
+    {
+        var selection = CurrentSession?.Selections.GetValueOrDefault(CurrentLane);
+        loadingSelection = true;
+        try
+        {
+            Agent.SelectedItem = selection?.Member ?? (CurrentLane == Lane.Review ? Member.DeepSeek : Member.Codex);
+            RefreshModels(selection?.Model ?? "");
+        }
+        finally { loadingSelection = false; }
+    }
+
     private void ScrollLatest()
     {
         if (displayed.Count > 0)
@@ -118,6 +133,15 @@ public partial class MainWindow : Window
         Projects.IsEnabled = Sessions.IsEnabled = Lanes.IsEnabled = Open.IsEnabled = idle;
         Send.IsEnabled = Team.IsEnabled = idle && CurrentSession is { Archived: false };
         Stop.IsEnabled = !idle && !run!.IsCancellationRequested;
+        TestConnection.IsEnabled = idle;
+        EmptyTranscript.Visibility = displayed.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyTranscript.Text = CurrentSession is null ? "打开项目目录或选择会话开始。" : CurrentLane switch
+        {
+            Lane.Review => "在这里请另一位成员复核主聊的结果。",
+            Lane.Group => "在消息中用 @ 点名成员，一起讨论。",
+            _ => "选择成员，在下方输入任务。"
+        };
+        UpdateMessageActions();
     }
 
     private void Persist()
@@ -174,13 +198,32 @@ public partial class MainWindow : Window
     {
         if (Model is null)
             return;
-        var last = CurrentModel;
-        Model.ItemsSource = new[] { "服务默认模型" }.Concat(AgentGateway.Models(workspace, CurrentMember)).ToArray();
-        Model.SelectedIndex = 0;
-        if (last.Length > 0 && Model.Items.Contains(last))
-            Model.SelectedItem = last;
+        bool restoring = loadingSelection;
+        loadingSelection = true;
+        try { RefreshModels(""); }
+        finally { loadingSelection = restoring; }
         if (CodexWrite is not null)
             CodexWrite.Visibility = CurrentLane == Lane.Main && CurrentMember == Member.Codex ? Visibility.Visible : Visibility.Collapsed;
+        SaveLaneSelection();
+    }
+
+    private void RefreshModels(string selected)
+    {
+        Model.ItemsSource = new[] { "服务默认模型" }.Concat(AgentGateway.Models(workspace, CurrentMember)).ToArray();
+        Model.SelectedIndex = 0;
+        if (selected.Length > 0 && Model.Items.Contains(selected))
+            Model.SelectedItem = selected;
+    }
+
+    private void ModelChanged(object sender, SelectionChangedEventArgs e) => SaveLaneSelection();
+
+    private void SaveLaneSelection()
+    {
+        if (loadingSelection || Sessions is null || Lanes is null || Status is null ||
+            CurrentSession is not { } session || CurrentLane == Lane.Group)
+            return;
+        session.Selections[CurrentLane] = new(CurrentMember, CurrentModel);
+        Apply(Persist);
     }
 
     private void NewSession(object sender, RoutedEventArgs e)
@@ -229,6 +272,32 @@ public partial class MainWindow : Window
             return;
         }
         RefreshSessions();
+    }
+
+    private void TranscriptSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateMessageActions();
+
+    private void UpdateMessageActions()
+    {
+        if (ReviewSelection is null || BranchSelection is null || Transcript is null)
+            return;
+        bool selected = run is null && Transcript.SelectedItem is ChatEntry;
+        BranchSelection.IsEnabled = selected;
+        ReviewSelection.Visibility = CurrentLane == Lane.Main ? Visibility.Visible : Visibility.Collapsed;
+        ReviewSelection.IsEnabled = selected && CurrentSession is { Archived: false };
+    }
+
+    private void ReviewSelectionClick(object sender, RoutedEventArgs e)
+    {
+        if (run is not null || CurrentSession is not { Archived: false } || CurrentLane != Lane.Main ||
+            Transcript.SelectedItem is not ChatEntry entry)
+            return;
+        string excerpt = entry.Text.Length <= 12000 ? entry.Text : entry.Text[..12000] + "\n[引用已截断]";
+        const string request = "请复核以下内容，指出需要修改的地方并说明依据。";
+        Lanes.SelectedIndex = (int)Lane.Review;
+        Composer.Text = request + "\n\n" + excerpt;
+        Composer.Focus();
+        Composer.Select(0, request.Length);
+        Status.Text = "已把所选消息放入辅助讨论草稿。";
     }
 
     private void BranchClick(object sender, RoutedEventArgs e)
@@ -280,7 +349,7 @@ public partial class MainWindow : Window
         {
             if (Dialogs.Settings(this, workspace))
             {
-                AgentChanged(Agent, null!);
+                RestoreLaneSelection();
                 Persist();
                 Status.Text = "成员设置已保存。";
             }
@@ -296,6 +365,30 @@ public partial class MainWindow : Window
             Dialogs.Skills(this, workspace.Skills, activeSkills);
             ShowAttachments();
             Persist();
+        });
+    }
+
+    private async void TestConnectionClick(object sender, RoutedEventArgs e)
+    {
+        if (run is not null)
+            return;
+        Member member = CurrentMember;
+        string model = CurrentModel;
+        await RunAsync(async token =>
+        {
+            Status.Text = $"正在测试 {member}…";
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(75));
+            try
+            {
+                var reply = await gateway.ProbeAsync(member, model, deadline.Token);
+                Status.Text = $"{member} 连接成功，已收到测试回复。";
+                Dialogs.Report(this, $"{member} 连接测试", FormatReply(reply));
+            }
+            catch (Exception) when (deadline.IsCancellationRequested && !token.IsCancellationRequested)
+            {
+                Status.Text = $"{member} 连接测试超时。请确认登录、网络和模型。";
+            }
         });
     }
 
@@ -467,6 +560,7 @@ public partial class MainWindow : Window
         if (session == CurrentSession && lane == CurrentLane)
         {
             displayed.Insert(displayed.Count - pending.Count, entry);
+            EmptyTranscript.Visibility = Visibility.Collapsed;
             ScrollLatest();
         }
     }

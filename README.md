@@ -7,14 +7,14 @@ Synapse Windows 是 [Houshenglab 的 Synapse](https://github.com/Houshenglab/Syn
 在 Windows 10 22H2 x64 上，把 ZIP 完整解压到一个目录，再双击 `win-x64/Synapse.Windows.exe`。压缩包自带 .NET 运行时。
 
 1. 点「打开项目目录」选择本地文件夹，随后可在侧栏新建、重命名和归档会话。
-2. 在「成员设置」确认所需连接。Codex 可使用本机安装的 `codex.exe` 及其 ChatGPT 登录。DeepSeek 需要 API 密钥，可在设置中保存，或用当前进程环境里的 `DEEPSEEK_API_KEY`。Antigravity 使用 [Google 官方 CLI](https://antigravity.google/docs/cli-getting-started/)，在独立终端首次运行 `agy` 并登录后即可接入。两种 CLI 可手工指定 EXE 路径。
-3. 在「主聊」选择成员并发送任务。在「辅助讨论」勾选「参考主聊」可让另一位成员复核。在「项目群聊」用 `@Codex`、`@DeepSeek` 或 `@Antigravity` 同时向多位成员发问。
+2. 在「成员设置」确认所需连接。Codex 可使用本机安装的 `codex.exe` 及其 ChatGPT 登录。DeepSeek 需要 API 密钥，可在设置中保存，或用当前进程环境里的 `DEEPSEEK_API_KEY`。Antigravity 使用 [Google 官方 CLI](https://antigravity.google/docs/cli-getting-started/)，在独立终端首次运行 `agy` 并登录后即可接入。两种 CLI 可手工指定 EXE 路径。选择成员后可点「测试连接」，发送一条固定的短消息来检查回复。
+3. 在「主聊」选择成员并发送任务。在「辅助讨论」勾选「参考主聊」可让另一位成员复核。也可以在主聊选中消息，点击「交给辅助讨论」把该条消息加入复核草稿。在「项目群聊」用 `@Codex`、`@DeepSeek` 或 `@Antigravity` 同时向多位成员发问。
 4. 在「项目小队」输入共同目标。留空分工可由规划成员生成步骤，也可手工指定负责人、任务和上游步骤编号。小队会把对应上游交付传给后续步骤，最后汇总。失败或停止后，可在「任务记录」继续未交付步骤。自动选模使用成员设置中的候选 ID。
 5. 用「添加文本附件」传入材料。在「技能库」导入并勾选本机 `SKILL.md`，把同一份要求传给参与的成员。
 
 ## 移植范围
 
-| 原版工作流 | Windows 0.1.0 |
+| 原版工作流 | Windows 0.1.1 |
 | --- | --- |
 | 项目、主聊、辅助讨论、群聊 | 提供。群聊并行发给点名成员，后续轮次可参考已收到的群聊回答 |
 | 会话列表、归档、分支 | 提供。分支复制当前标签选中消息及其之前的记录 |

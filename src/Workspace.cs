@@ -19,6 +19,7 @@ public sealed class ChatSession
     public bool Archived { get; set; }
     public Dictionary<Lane, List<ChatEntry>> Chats { get; set; } = [];
     public List<TeamJob> Jobs { get; set; } = [];
+    public Dictionary<Lane, LaneSelection> Selections { get; set; } = [];
 
     public List<ChatEntry> Messages(Lane lane)
     {
@@ -30,6 +31,7 @@ public sealed class ChatSession
     public ChatSession Branch(Lane lane, int through) => new()
     {
         Title = Title + " · 分支",
+        Selections = new(Selections),
         Chats = Chats.ToDictionary(pair => pair.Key,
             pair => pair.Value.Take(pair.Key == lane ? through + 1 : 0).ToList())
     };
@@ -46,6 +48,7 @@ public sealed class Project
 
 public sealed record MemberConfig(string Executable = "", string Models = "");
 public sealed record Skill(string Name, string Path);
+public sealed record LaneSelection(Member Member, string Model);
 
 public sealed class Workspace
 {

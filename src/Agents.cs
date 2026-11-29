@@ -80,6 +80,14 @@ public sealed partial class AgentGateway(Workspace settings, HttpClient http, Fu
         _ => throw new ArgumentOutOfRangeException(nameof(member))
     };
 
+    public async Task<AgentReply> ProbeAsync(Member member, string model, CancellationToken cancellation)
+    {
+        string directory = Path.Combine(WorkspaceStore.DataDirectory, "connection-check");
+        Directory.CreateDirectory(directory);
+        return await AskAsync(member, model, directory, "Reply with only OK. Do not use tools.",
+            false, _ => { }, cancellation);
+    }
+
     private async Task<AgentReply> CodexAsync(string model, string directory, string prompt, bool write,
         Action<string> update, CancellationToken cancellation)
     {
@@ -164,7 +172,17 @@ public sealed partial class AgentGateway(Workspace settings, HttpClient http, Fu
         });
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
         if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException($"DeepSeek HTTP {(int)response.StatusCode}。请检查 API 密钥、余额、模型和网络。");
+        {
+            string hint = (int)response.StatusCode switch
+            {
+                400 => "请检查当前模型与请求选项。",
+                401 => "请在成员设置更新 API 密钥。",
+                402 => "API 账户余额不足。",
+                429 => "请求过于频繁，请稍后重试。",
+                _ => "请检查网络或稍后重试。"
+            };
+            throw new InvalidOperationException($"DeepSeek HTTP {(int)response.StatusCode}。{hint}");
+        }
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(cancellation));
         var answer = new StringBuilder();
         int? tokens = null;

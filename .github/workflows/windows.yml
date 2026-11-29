@@ -24,7 +24,7 @@ jobs:
         with:
           name: Synapse-Windows-win-x64
           path: |
-            dist/Synapse-Windows-0.1.0-win-x64.zip
+            dist/Synapse-Windows-0.1.1-win-x64.zip
             dist/SHA256SUMS.txt
             dist/smoke.txt
           if-no-files-found: error
