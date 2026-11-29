@@ -8,7 +8,7 @@ $env:DOTNET_NOLOGO = '1'
 $dist = Join-Path $root 'dist'
 $publish = Join-Path $dist 'win-x64'
 $exe = Join-Path $publish 'Synapse.Windows.exe'
-$archive = Join-Path $dist 'Synapse-Windows-0.1.1-win-x64.zip'
+$archive = Join-Path $dist 'Synapse-Windows-0.2.0-win-x64.zip'
 $report = Join-Path $dist 'smoke.txt'
 
 & $DotNet publish (Join-Path $root 'src/Synapse.Windows.csproj') -c Release -r win-x64 --self-contained true -o $publish

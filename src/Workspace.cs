@@ -20,6 +20,7 @@ public sealed class ChatSession
     public Dictionary<Lane, List<ChatEntry>> Chats { get; set; } = [];
     public List<TeamJob> Jobs { get; set; } = [];
     public Dictionary<Lane, LaneSelection> Selections { get; set; } = [];
+    public Dictionary<Member, string> GroupModels { get; set; } = [];
 
     public List<ChatEntry> Messages(Lane lane)
     {
@@ -32,6 +33,7 @@ public sealed class ChatSession
     {
         Title = Title + " · 分支",
         Selections = new(Selections),
+        GroupModels = new(GroupModels),
         Chats = Chats.ToDictionary(pair => pair.Key,
             pair => pair.Value.Take(pair.Key == lane ? through + 1 : 0).ToList())
     };

@@ -69,6 +69,13 @@ internal static class SmokeTest
             var completion = await gateway.AskAsync(Member.DeepSeek, "", dir, "中文", false, text => live = text, default);
             Require(completion.Text == "你好" && live == completion.Text && completion.Tokens == 4, "DeepSeek SSE");
             Require((await gateway.BalanceAsync(default)).Contains("CNY 10.50"), "DeepSeek 余额解析");
+            var deepseekModels = await gateway.ModelCatalogAsync(Member.DeepSeek, dir, default);
+            Require(deepseekModels is [{ Id: "deepseek-v4-pro", Name: "DeepSeek V4 Pro", CanSelect: true }], "DeepSeek 模型目录");
+            var agyModels = AgentGateway.ParseAntigravityModels("Fetching available models...\ngemini-4-carbon-high\tGemini 4 Carbon (High)\n");
+            Require(agyModels.Any(item => item.Id == "gemini-4-carbon-high" && item.CanSelect) &&
+                !agyModels.Any(item => item.Id == "gemini-4-carbon") &&
+                agyModels.Any(item => item.Id == "gemini-4-neon" && item.Locked) &&
+                AgentGateway.ParseAntigravityModels("not signed in").Length == 0, "Antigravity 目录和锁定状态");
             await RequireError(
                 () => new AgentGateway(state, client, () => "").AskAsync(Member.DeepSeek, "", dir, "中文", false, _ => { }, default),
                 "配置 DeepSeek API 密钥");
@@ -89,7 +96,7 @@ internal static class SmokeTest
                 try { quota = await local.CodexQuotaAsync(dir, time.Token); }
                 catch (Exception error) { quota = error.Message; }
             }
-            File.WriteAllText(report, $"通过：分支隔离、群聊点名、辅助讨论上下文、技能读取、会话重开、依赖交付、失败后继续、自动分工与选模、DeepSeek 模拟 SSE、余额、401、缺少密钥和流中断。\nCodex 额度检查：{quota}\n");
+            File.WriteAllText(report, $"通过：分支隔离、群聊点名、辅助讨论上下文、技能读取、会话重开、依赖交付、失败后继续、自动分工与选模、DeepSeek 模拟 SSE、余额、401、缺少密钥和流中断、DeepSeek 与 Antigravity 模型目录。\nCodex 额度检查：{quota}\n");
             return 0;
         }
         catch (Exception error)
@@ -133,7 +140,12 @@ internal static class SmokeTest
         {
             Require(request.RequestUri?.Host == "api.deepseek.com" && request.Headers.Authorization?.Parameter == "test-key", "DeepSeek 鉴权");
             if (request.Method == HttpMethod.Get)
-                return new(HttpStatusCode.OK) { Content = new StringContent("""{"balance_infos":[{"currency":"CNY","total_balance":"10.50"}]}""") };
+            {
+                string response = request.RequestUri!.AbsolutePath == "/models"
+                    ? """{"data":[{"id":"deepseek-v4-pro","name":"DeepSeek V4 Pro"}]}"""
+                    : """{"balance_infos":[{"currency":"CNY","total_balance":"10.50"}]}""";
+                return new(HttpStatusCode.OK) { Content = new StringContent(response) };
+            }
             string body = await request.Content!.ReadAsStringAsync(cancellationToken);
             Require(body.Contains("deepseek-v4-pro"), "DeepSeek 模型");
             if (Status != HttpStatusCode.OK)

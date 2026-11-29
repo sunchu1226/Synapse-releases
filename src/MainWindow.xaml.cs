@@ -22,13 +22,18 @@ public partial class MainWindow : Window
     private CancellationTokenSource? run;
     private bool refreshing;
     private bool loadingSelection;
+    private readonly Dictionary<Member, ModelOption[]> catalogs = [];
+    private readonly Dictionary<Member, string> catalogErrors = [];
+    private readonly Dictionary<Member, int> catalogRequests = [];
+    private int catalogRequestId;
+    private Member groupEditor = Member.Codex;
     private Member[] Members => Enum.GetValues<Member>();
 
     private Project? CurrentProject => Projects.SelectedItem as Project;
     private ChatSession? CurrentSession => Sessions.SelectedItem as ChatSession;
     private Lane CurrentLane => (Lane)Math.Max(0, Lanes.SelectedIndex);
     private Member CurrentMember => Agent.SelectedItem is Member member ? member : Member.Codex;
-    private string CurrentModel => Model.SelectedIndex > 0 ? (string)Model.SelectedItem : "";
+    private string CurrentModel => Model.SelectedItem is ModelOption { CanSelect: true } option ? option.Id : "";
 
     public MainWindow()
     {
@@ -46,6 +51,7 @@ public partial class MainWindow : Window
         Agent.ItemsSource = Members;
         Agent.SelectedIndex = 0;
         RefreshProjects();
+        Loaded += async (_, _) => await Task.WhenAll(Members.Select(member => RefreshCatalogAsync(member)));
         Closing += (_, e) =>
         {
             if (run is null)
@@ -92,13 +98,12 @@ public partial class MainWindow : Window
         DirectoryText.ToolTip = DirectoryText.Text;
         Archive.Content = CurrentSession?.Archived == true ? "恢复归档" : "归档";
         bool group = CurrentLane == Lane.Group;
-        if (!group)
-            RestoreLaneSelection();
-        TestConnection.Visibility = Agent.Visibility = Model.Visibility = group ? Visibility.Collapsed : Visibility.Visible;
+        RestoreLaneSelection();
         MainContext.Visibility = CurrentLane == Lane.Review ? Visibility.Visible : Visibility.Collapsed;
+        MainContextChanged(this, new RoutedEventArgs());
         CodexWrite.Visibility = CurrentLane == Lane.Main && CurrentMember == Member.Codex
             ? Visibility.Visible : Visibility.Collapsed;
-        Hint.Text = group ? "使用 @Codex、@DeepSeek、@Antigravity 点名" : "";
+        Hint.Text = group ? "选择成员后为其选模，再用 @ 点名发送。" : "";
         displayed.Clear();
         if (CurrentSession is { } session)
         {
@@ -115,8 +120,9 @@ public partial class MainWindow : Window
         loadingSelection = true;
         try
         {
-            Agent.SelectedItem = selection?.Member ?? (CurrentLane == Lane.Review ? Member.DeepSeek : Member.Codex);
-            RefreshModels(selection?.Model ?? "");
+            Agent.SelectedItem = CurrentLane == Lane.Group ? groupEditor :
+                selection?.Member ?? (CurrentLane == Lane.Review ? Member.DeepSeek : Member.Codex);
+            RefreshModels(SavedModel());
         }
         finally { loadingSelection = false; }
     }
@@ -133,7 +139,7 @@ public partial class MainWindow : Window
         Projects.IsEnabled = Sessions.IsEnabled = Lanes.IsEnabled = Open.IsEnabled = idle;
         Send.IsEnabled = Team.IsEnabled = idle && CurrentSession is { Archived: false };
         Stop.IsEnabled = !idle && !run!.IsCancellationRequested;
-        TestConnection.IsEnabled = idle;
+        Agent.IsEnabled = Model.IsEnabled = TestConnection.IsEnabled = ReloadModels.IsEnabled = idle;
         EmptyTranscript.Visibility = displayed.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyTranscript.Text = CurrentSession is null ? "打开项目目录或选择会话开始。" : CurrentLane switch
         {
@@ -200,19 +206,37 @@ public partial class MainWindow : Window
             return;
         bool restoring = loadingSelection;
         loadingSelection = true;
-        try { RefreshModels(""); }
+        try
+        {
+            if (CurrentLane == Lane.Group && Agent.SelectedItem is Member selected)
+                groupEditor = selected;
+            RefreshModels(restoring ? "" : CurrentLane == Lane.Group ? SavedModel() : "");
+        }
         finally { loadingSelection = restoring; }
         if (CodexWrite is not null)
             CodexWrite.Visibility = CurrentLane == Lane.Main && CurrentMember == Member.Codex ? Visibility.Visible : Visibility.Collapsed;
         SaveLaneSelection();
+        if (IsLoaded && !restoring && !catalogs.ContainsKey(CurrentMember) && !catalogErrors.ContainsKey(CurrentMember))
+            _ = RefreshCatalogAsync(CurrentMember);
+    }
+
+    private string SavedModel()
+    {
+        var session = CurrentSession;
+        return CurrentLane == Lane.Group ? session?.GroupModels.GetValueOrDefault(CurrentMember) ?? "" :
+            session?.Selections.GetValueOrDefault(CurrentLane)?.Model ?? "";
     }
 
     private void RefreshModels(string selected)
     {
-        Model.ItemsSource = new[] { "服务默认模型" }.Concat(AgentGateway.Models(workspace, CurrentMember)).ToArray();
-        Model.SelectedIndex = 0;
-        if (selected.Length > 0 && Model.Items.Contains(selected))
-            Model.SelectedItem = selected;
+        var member = CurrentMember;
+        ModelOption[] models = catalogs.TryGetValue(member, out var catalog) ? catalog :
+            AgentGateway.Models(workspace, member).Append(selected).Where(id => id.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Select(id => new ModelOption(id, id)).ToArray();
+        var service = new ModelOption("", "服务默认模型");
+        Model.ItemsSource = models.Prepend(service).ToArray();
+        Model.SelectedItem = models.FirstOrDefault(item => item.CanSelect && item.Id == selected) ?? service;
+        RefreshCatalogStatus();
     }
 
     private void ModelChanged(object sender, SelectionChangedEventArgs e) => SaveLaneSelection();
@@ -220,10 +244,106 @@ public partial class MainWindow : Window
     private void SaveLaneSelection()
     {
         if (loadingSelection || Sessions is null || Lanes is null || Status is null ||
-            CurrentSession is not { } session || CurrentLane == Lane.Group)
+            CurrentSession is not { } session)
             return;
-        session.Selections[CurrentLane] = new(CurrentMember, CurrentModel);
+        if (CurrentLane == Lane.Group)
+            session.GroupModels[CurrentMember] = CurrentModel;
+        else
+            session.Selections[CurrentLane] = new(CurrentMember, CurrentModel);
         Apply(Persist);
+    }
+
+    private void RefreshCatalogStatus()
+    {
+        if (ModelStatus is null)
+            return;
+        Member member = CurrentMember;
+        string status;
+        if (catalogRequests.ContainsKey(member))
+            status = $"{member} · 正在读取模型";
+        else if (catalogErrors.TryGetValue(member, out var failure))
+            status = catalogs.ContainsKey(member) ? $"上次读取的模型 · {failure}" : failure;
+        else if (catalogs.TryGetValue(member, out var models))
+        {
+            int available = models.Count(item => item.CanSelect);
+            status = $"{member} · {available} 个可选";
+            if (available < models.Length)
+                status += $" · {models.Length - available} 个锁定";
+        }
+        else
+            status = $"{member} · 模型待刷新";
+        ModelStatus.Text = status;
+        ModelStatus.ToolTip = status;
+    }
+
+    private async void ReloadModelsClick(object sender, RoutedEventArgs e) =>
+        await RefreshCatalogAsync(CurrentMember, force: true);
+
+    private async Task RefreshCatalogAsync(Member member, bool force = false)
+    {
+        if (!force && catalogRequests.ContainsKey(member))
+            return;
+        int requestId = ++catalogRequestId;
+        catalogRequests[member] = requestId;
+        RefreshCatalogStatus();
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            string directory = WorkspaceStore.DataDirectory;
+            Directory.CreateDirectory(directory);
+            var models = await gateway.ModelCatalogAsync(member, directory, timeout.Token);
+            if (catalogRequests.GetValueOrDefault(member) == requestId)
+            {
+                catalogs[member] = models;
+                catalogErrors.Remove(member);
+            }
+        }
+        catch (Exception error)
+        {
+            if (catalogRequests.GetValueOrDefault(member) == requestId)
+                catalogErrors[member] = error is OperationCanceledException ? $"{member} 模型读取超时。" :
+                    error.Message.Split('\n')[0].Trim();
+        }
+        finally
+        {
+            if (catalogRequests.GetValueOrDefault(member) == requestId)
+            {
+                catalogRequests.Remove(member);
+                if (CurrentMember == member)
+                {
+                    if (run is null && !Model.IsDropDownOpen)
+                        ApplyCatalogToPicker();
+                    else
+                        RefreshCatalogStatus();
+                }
+            }
+        }
+    }
+
+    private void ModelDropDownClosed(object sender, EventArgs e) => ApplyCatalogToPicker();
+
+    private void ApplyCatalogToPicker()
+    {
+        if (run is not null)
+            return;
+        loadingSelection = true;
+        try { RefreshModels(CurrentSession is null ? CurrentModel : SavedModel()); }
+        finally { loadingSelection = false; }
+    }
+
+    private void MainContextChanged(object sender, RoutedEventArgs e)
+    {
+        if (ReviewContextPanel is null)
+            return;
+        bool show = CurrentLane == Lane.Review && MainContext.IsChecked == true && CurrentSession is not null;
+        ReviewContextPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show)
+        {
+            var entries = CurrentSession!.Messages(Lane.Main).Where(item => !item.Error).TakeLast(6);
+            string text = string.Join("\n\n", entries.Select(item => item.Author + "\n" +
+                (item.Text.Length <= 3000 ? item.Text : item.Text[..3000] + "…")));
+            ReviewContextText.Text = text.Length > 0 ? text : "主聊暂无消息。";
+        }
     }
 
     private void NewSession(object sender, RoutedEventArgs e)
@@ -349,9 +469,12 @@ public partial class MainWindow : Window
         {
             if (Dialogs.Settings(this, workspace))
             {
-                RestoreLaneSelection();
+                catalogs.Clear();
+                catalogErrors.Clear();
+                ApplyCatalogToPicker();
                 Persist();
                 Status.Text = "成员设置已保存。";
+                _ = Task.WhenAll(Members.Select(member => RefreshCatalogAsync(member, force: true)));
             }
         });
     }
@@ -461,10 +584,15 @@ public partial class MainWindow : Window
             {
                 try
                 {
-                    var answer = await gateway.AskAsync(recipient, lane == Lane.Group ? "" : model, project.Directory,
+                    string chosen = lane == Lane.Group ? session.GroupModels.GetValueOrDefault(recipient) ?? "" : model;
+                    if (chosen.Length > 0 && catalogs.TryGetValue(recipient, out var catalog) &&
+                        !catalog.Any(item => item.CanSelect && item.Id == chosen))
+                        throw new InvalidOperationException($"已选模型 {chosen} 不在 {recipient} 的可用列表中。请重新选择。");
+                    var answer = await gateway.AskAsync(recipient, chosen, project.Directory,
                         prompt, write, text => UpdatePending(recipient, text), token);
                     RemovePending(recipient);
-                    AddMessage(session, lane, recipient.ToString(), FormatReply(answer));
+                    string author = chosen.Length == 0 ? recipient.ToString() : $"{recipient} · {chosen}";
+                    AddMessage(session, lane, author, FormatReply(answer));
                     Persist();
                     return true;
                 }
@@ -497,7 +625,10 @@ public partial class MainWindow : Window
         TeamJob? job = null;
         Apply(() =>
         {
-            var roster = Members.Where(gateway.IsConfigured).ToDictionary(item => item, item => AgentGateway.Models(workspace, item));
+            var roster = Members.Where(gateway.IsConfigured).ToDictionary(item => item,
+                item => catalogs.TryGetValue(item, out var models)
+                    ? models.Where(model => model.CanSelect).Select(model => model.Id).ToArray()
+                    : AgentGateway.Models(workspace, item));
             if (roster.Count == 0)
                 throw new InvalidOperationException("请先在成员设置中配置至少一个成员。");
             if (Dialogs.Team(this, roster.Keys.ToArray()) is { } draft)

@@ -18,10 +18,11 @@ public partial class App : Application
             return;
         }
 
-        if (e.Args is ["--check-provider", var provider, var output] &&
-            Enum.TryParse<Member>(provider, true, out var member))
+        if (e.Args is [var operation, var provider, var output] &&
+            operation is "--check-provider" or "--check-models" &&
+            Enum.TryParse<Member>(provider, true, out var member) && Enum.IsDefined(member))
         {
-            Shutdown(await ProbeAsync(member, output));
+            Shutdown(await ProbeAsync(member, output, operation == "--check-models"));
             return;
         }
 
@@ -44,7 +45,7 @@ public partial class App : Application
         }
     }
 
-    private static async Task<int> ProbeAsync(Member member, string output)
+    private static async Task<int> ProbeAsync(Member member, string output, bool listModels)
     {
         try
         {
@@ -52,8 +53,11 @@ public partial class App : Application
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(75));
             var workspace = new WorkspaceStore(Path.Combine(WorkspaceStore.DataDirectory, "workspace.json")).Load();
             var gateway = new AgentGateway(workspace, http, LocalSecrets.Read);
-            var result = await gateway.ProbeAsync(member, "", timeout.Token);
-            File.WriteAllText(output, $"{member} · {result.Text.Trim()}");
+            var text = listModels
+                ? string.Join("\n", (await gateway.ModelCatalogAsync(member, WorkspaceStore.DataDirectory, timeout.Token))
+                    .Select(item => $"{item.Id}\t{item.Label}"))
+                : (await gateway.ProbeAsync(member, "", timeout.Token)).Text.Trim();
+            File.WriteAllText(output, $"{member}\n{text}");
             return 0;
         }
         catch (Exception error)
